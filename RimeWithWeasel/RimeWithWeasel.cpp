@@ -229,6 +229,7 @@ DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
              << ", ipc_id = " << ipc_id;
   SessionStatus& session_status = new_session_status(ipc_id);
   session_status.style = m_base_style;
+  session_status.base_style = session_status.style;
   session_status.session_id = session_id;
   _ReadClientInfo(ipc_id, buffer);
 
@@ -588,6 +589,7 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id) {
     session_status.style.client_caps |= INLINE_PREEDIT_CAPABLE;
   else
     session_status.style.client_caps &= ~INLINE_PREEDIT_CAPABLE;
+  _UpdateModeStyle(ipc_id);
 
   if (weasel_status.composing && !is_tsf) {
     m_ui->Update(weasel_context, weasel_status);
@@ -667,7 +669,71 @@ void RimeWithWeaselHandler::_LoadSchemaSpecificSettings(
     style.current_half_icon = load_icon(config, "schema/half_icon", NULL);
   }
   // load schema icon end
+  session_status.base_style = session_status.style;
+  session_status.mode.clear();
   rime_api->config_close(&config);
+}
+
+static bool _IsVModeInput(const std::string& input) {
+  if (input.empty() || input[0] != 'v')
+    return false;
+  size_t i = 1;
+  if (i < input.size() && (input[i] == '+' || input[i] == '-'))
+    ++i;
+  if (i == input.size())
+    return true;
+  if (input[i] < '0' || input[i] > '9')
+    return false;
+  while (i < input.size() && input[i] >= '0' && input[i] <= '9')
+    ++i;
+  if (i < input.size() && input[i] == '.') {
+    ++i;
+    while (i < input.size() && input[i] >= '0' && input[i] <= '9')
+      ++i;
+  }
+  return i == input.size();
+}
+
+// Switch the candidate window colors while composing in U/V mode.
+// The color schemes are defined in weasel.custom.yaml.
+void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
+  if (!m_ui)
+    return;
+  SessionStatus& session_status = get_session_status(ipc_id);
+  RimeSessionId session_id = session_status.session_id;
+  if (!session_id)
+    return;
+  std::string mode;
+  if (!rime_api->get_option(session_id, "ascii_mode")) {
+    const char* raw = rime_api->get_input(session_id);
+    if (raw && raw[0]) {
+      std::string input(raw);
+      if (input[0] == 'u')
+        mode = "u";
+      else if (_IsVModeInput(input))
+        mode = "v";
+    }
+  }
+  if (mode == session_status.mode)
+    return;
+  session_status.mode = mode;
+  bool inline_preedit = session_status.style.inline_preedit;
+  int client_caps = session_status.style.client_caps;
+  session_status.style = session_status.base_style;
+  session_status.style.inline_preedit = inline_preedit;
+  session_status.style.client_caps = client_caps;
+  if (!mode.empty()) {
+    std::string color_name = mode == "u" ? "u_mode_scheme" : "v_mode_scheme";
+    if (m_current_dark_mode)
+      color_name += "_dark";
+    RimeConfig weaselconfig;
+    if (rime_api->config_open("weasel", &weaselconfig)) {
+      _UpdateUIStyleColor(&weaselconfig, session_status.style, color_name);
+      rime_api->config_close(&weaselconfig);
+    }
+  }
+  session_status.__synced = false;
+  m_ui->style() = session_status.style;
 }
 
 void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
@@ -790,6 +856,7 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
 
   SessionStatus& session_status = get_session_status(ipc_id);
   RimeSessionId session_id = session_status.session_id;
+  _UpdateModeStyle(ipc_id);
   RIME_STRUCT(RimeCommit, commit);
   if (rime_api->get_commit(session_id, &commit)) {
     actions.insert("commit");
