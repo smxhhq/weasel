@@ -71,3 +71,7 @@ jobs:
           if-no-files-found: error
           path: |
             .\output\archives\weasel*.exe
+            .\output\WeaselServer.exe
+            .\output\WeaselDeployer.exe
+            .\output\rime.dll
+            .\output\WinSparkle.dll
