@@ -72,6 +72,8 @@ jobs:
           path: |
             .\output\archives\weasel*.exe
             .\output\WeaselServer.exe
+            .\output\weasel.dll
+            .\output\weaselx64.dll
             .\output\WeaselDeployer.exe
             .\output\rime.dll
             .\output\WinSparkle.dll

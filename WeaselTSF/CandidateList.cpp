@@ -199,6 +199,9 @@ STDMETHODIMP CCandidateList::FinalizeExactCompositionString() {
 }
 
 void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
+  // Apply the style parsed from the latest server response. Without this the
+  // panel keeps the colors captured when the window was created.
+  _ui->style() = _style;
   if (_ui->style().inline_preedit) {
     _ui->style().client_caps |= weasel::INLINE_PREEDIT_CAPABLE;
   } else {
