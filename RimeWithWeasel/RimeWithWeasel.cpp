@@ -769,11 +769,12 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
   if (!session_id)
     return;
   std::string mode;
+  std::string input;
   bool mode_known = true;
   if (!rime_api->get_option(session_id, "ascii_mode")) {
     const char* raw = rime_api->get_input(session_id);
     if (raw && raw[0]) {
-      std::string input(raw);
+      input = raw;
       if (input[0] == 'u') {
         ExactLatinMatch match = _FindExactLatinCandidate(session_id, input);
         if (match == ExactLatinMatch::kUnknown)
@@ -783,16 +784,21 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
       } else if (_IsVModeInput(input)) {
         mode = "v";
       }
+      _DebugColor("raw=" + input + " mode=" + mode +
+                  " known=" + (mode_known ? "1" : "0") +
+                  " old=" + session_status.mode);
       LOG(INFO) << "u-color raw=" << input << " mode=" << mode
                 << " old=" << session_status.mode;
     }
   }
-  _DebugColor(std::string("mode=") + mode + " known=" +
-              (mode_known ? "1" : "0") + " old=" + session_status.mode);
+  if (!input.empty())
+    _DebugColor(std::string("mode=") + mode + " known=" +
+                (mode_known ? "1" : "0") + " old=" + session_status.mode);
   if (!mode_known)
     return;
   if (mode == session_status.mode) {
-    _DebugColor("mode unchanged");
+    if (!input.empty())
+      _DebugColor("mode unchanged input=" + input);
     return;
   }
   session_status.mode = mode;
@@ -811,7 +817,8 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
       rime_api->config_close(&weaselconfig);
     }
   }
-  _DebugColor(std::string("apply mode=") + mode);
+  if (!input.empty())
+    _DebugColor("apply input=" + input + " mode=" + mode);
   session_status.__synced = false;
   m_ui->style() = session_status.style;
   m_ui->Refresh();
