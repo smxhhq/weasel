@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <map>
 #include <regex>
+#include <fstream>
 #include <rime_api.h>
 
 #define TRANSPARENT_COLOR 0x00000000
@@ -694,6 +695,14 @@ static bool _IsVModeInput(const std::string& input) {
   return i == input.size();
 }
 
+static void _DebugColor(const std::string& text) {
+  std::ofstream out(
+      "C:\\Users\\Hehq\\AppData\\Local\\Temp\\weasel-color-debug.log",
+      std::ios::app);
+  if (out)
+    out << text << std::endl;
+}
+
 enum class ExactLatinMatch { kUnknown, kNo, kYes };
 
 // Check whether a candidate text equals the raw input, ignoring case.
@@ -705,8 +714,17 @@ static ExactLatinMatch _FindExactLatinCandidate(RimeSessionId session_id,
   if (input.empty())
     return ExactLatinMatch::kNo;
   RIME_STRUCT(RimeContext, ctx);
-  if (!rime_api->get_context(session_id, &ctx))
+  if (!rime_api->get_context(session_id, &ctx)) {
+    _DebugColor("helper no context input=" + input);
     return ExactLatinMatch::kUnknown;
+  }
+  std::string dbg = "helper input=" + input +
+                    " n=" + std::to_string(ctx.menu.num_candidates);
+  for (int i = 0; i < ctx.menu.num_candidates && i < 5; ++i) {
+    const char* t = ctx.menu.candidates[i].text;
+    dbg += std::string(" [") + (t ? t : "") + "]";
+  }
+  _DebugColor(dbg);
   LOG(INFO) << "u-color input=" << input
             << " candidates=" << ctx.menu.num_candidates;
   bool found = false;
@@ -736,6 +754,7 @@ static ExactLatinMatch _FindExactLatinCandidate(RimeSessionId session_id,
     }
   }
   rime_api->free_context(&ctx);
+  _DebugColor(std::string("found=") + (found ? "1" : "0"));
   LOG(INFO) << "u-color found=" << found;
   return found ? ExactLatinMatch::kYes : ExactLatinMatch::kNo;
 }
@@ -768,10 +787,14 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
                 << " old=" << session_status.mode;
     }
   }
+  _DebugColor(std::string("mode=") + mode + " known=" +
+              (mode_known ? "1" : "0") + " old=" + session_status.mode);
   if (!mode_known)
     return;
-  if (mode == session_status.mode)
+  if (mode == session_status.mode) {
+    _DebugColor("mode unchanged");
     return;
+  }
   session_status.mode = mode;
   bool inline_preedit = session_status.style.inline_preedit;
   int client_caps = session_status.style.client_caps;
@@ -788,6 +811,7 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
       rime_api->config_close(&weaselconfig);
     }
   }
+  _DebugColor(std::string("apply mode=") + mode);
   session_status.__synced = false;
   m_ui->style() = session_status.style;
   m_ui->Refresh();
