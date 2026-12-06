@@ -74,7 +74,7 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   void _Setup();
   bool _IsDeployerRunning();
   void _UpdateUI(WeaselSessionId ipc_id);
-  void _UpdateModeStyle(WeaselSessionId ipc_id);
+  void _UpdateModeStyle(WeaselSessionId ipc_id, RimeContext* context = nullptr);
   void _LoadSchemaSpecificSettings(WeaselSessionId ipc_id,
                                    const std::string& schema_id);
   void _LoadAppInlinePreeditSet(WeaselSessionId ipc_id,

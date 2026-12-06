@@ -697,16 +697,10 @@ static bool _IsVModeInput(const std::string& input) {
 enum class ExactLatinMatch { kUnknown, kNo, kYes };
 
 // Check whether a candidate text equals the raw input, ignoring case.
-// English words such as unix and ufo should keep the normal color even though
-// their raw input starts with the U-mode prefix. kUnknown means the context is
-// not available yet; the caller should keep the previous mode.
-static ExactLatinMatch _FindExactLatinCandidate(RimeSessionId session_id,
-                                                const std::string& input) {
+static ExactLatinMatch _MatchExactLatin(const RimeContext& ctx,
+                                        const std::string& input) {
   if (input.empty())
     return ExactLatinMatch::kNo;
-  RIME_STRUCT(RimeContext, ctx);
-  if (!rime_api->get_context(session_id, &ctx))
-    return ExactLatinMatch::kUnknown;
   bool found = false;
   for (int i = 0; i < ctx.menu.num_candidates; ++i) {
     const char* text = ctx.menu.candidates[i].text;
@@ -733,13 +727,29 @@ static ExactLatinMatch _FindExactLatinCandidate(RimeSessionId session_id,
       break;
     }
   }
-  rime_api->free_context(&ctx);
   return found ? ExactLatinMatch::kYes : ExactLatinMatch::kNo;
+}
+
+// English words such as unix and ufo should keep the normal color even though
+// their raw input starts with the U-mode prefix. kUnknown means the context is
+// not available yet; the caller should keep the previous mode.
+static ExactLatinMatch _FindExactLatinCandidate(RimeSessionId session_id,
+                                                const std::string& input,
+                                                RimeContext* provided) {
+  if (provided)
+    return _MatchExactLatin(*provided, input);
+  RIME_STRUCT(RimeContext, ctx);
+  if (!rime_api->get_context(session_id, &ctx))
+    return ExactLatinMatch::kUnknown;
+  ExactLatinMatch result = _MatchExactLatin(ctx, input);
+  rime_api->free_context(&ctx);
+  return result;
 }
 
 // Switch the candidate window colors while composing in U/V mode.
 // The color schemes are defined in weasel.custom.yaml.
-void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
+void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id,
+                                             RimeContext* context) {
   if (!m_ui)
     return;
   SessionStatus& session_status = get_session_status(ipc_id);
@@ -754,7 +764,8 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
     if (raw && raw[0]) {
       input = raw;
       if (input[0] == 'u') {
-        ExactLatinMatch match = _FindExactLatinCandidate(session_id, input);
+        ExactLatinMatch match =
+            _FindExactLatinCandidate(session_id, input, context);
         if (match == ExactLatinMatch::kUnknown)
           mode_known = false;
         else if (match == ExactLatinMatch::kNo)
@@ -1035,11 +1046,10 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
 
       messages.push_back(std::string("ctx.cand=") + wtou8(ss.str()) + '\n');
     }
+    // Decide the U/V color with the same context that is sent to the client.
+    _UpdateModeStyle(ipc_id, &ctx);
     rime_api->free_context(&ctx);
   }
-
-  // The context is translated now; decide the U/V color after that.
-  _UpdateModeStyle(ipc_id);
 
   // configuration information
   actions.insert("config");
