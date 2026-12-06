@@ -694,16 +694,19 @@ static bool _IsVModeInput(const std::string& input) {
   return i == input.size();
 }
 
-// Returns true when a candidate text equals the raw input, ignoring case.
+enum class ExactLatinMatch { kUnknown, kNo, kYes };
+
+// Check whether a candidate text equals the raw input, ignoring case.
 // English words such as unix and ufo should keep the normal color even though
-// their raw input starts with the U-mode prefix.
-static bool _HasExactLatinCandidate(RimeSessionId session_id,
-                                    const std::string& input) {
+// their raw input starts with the U-mode prefix. kUnknown means the context is
+// not available yet; the caller should keep the previous mode.
+static ExactLatinMatch _FindExactLatinCandidate(RimeSessionId session_id,
+                                                const std::string& input) {
   if (input.empty())
-    return false;
+    return ExactLatinMatch::kNo;
   RIME_STRUCT(RimeContext, ctx);
   if (!rime_api->get_context(session_id, &ctx))
-    return false;
+    return ExactLatinMatch::kUnknown;
   LOG(INFO) << "u-color input=" << input
             << " candidates=" << ctx.menu.num_candidates;
   bool found = false;
@@ -734,7 +737,7 @@ static bool _HasExactLatinCandidate(RimeSessionId session_id,
   }
   rime_api->free_context(&ctx);
   LOG(INFO) << "u-color found=" << found;
-  return found;
+  return found ? ExactLatinMatch::kYes : ExactLatinMatch::kNo;
 }
 
 // Switch the candidate window colors while composing in U/V mode.
@@ -747,18 +750,26 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
   if (!session_id)
     return;
   std::string mode;
+  bool mode_known = true;
   if (!rime_api->get_option(session_id, "ascii_mode")) {
     const char* raw = rime_api->get_input(session_id);
     if (raw && raw[0]) {
       std::string input(raw);
-      if (input[0] == 'u' && !_HasExactLatinCandidate(session_id, input))
-        mode = "u";
-      else if (_IsVModeInput(input))
+      if (input[0] == 'u') {
+        ExactLatinMatch match = _FindExactLatinCandidate(session_id, input);
+        if (match == ExactLatinMatch::kUnknown)
+          mode_known = false;
+        else if (match == ExactLatinMatch::kNo)
+          mode = "u";
+      } else if (_IsVModeInput(input)) {
         mode = "v";
+      }
       LOG(INFO) << "u-color raw=" << input << " mode=" << mode
                 << " old=" << session_status.mode;
     }
   }
+  if (!mode_known)
+    return;
   if (mode == session_status.mode)
     return;
   session_status.mode = mode;
@@ -902,7 +913,6 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
 
   SessionStatus& session_status = get_session_status(ipc_id);
   RimeSessionId session_id = session_status.session_id;
-  _UpdateModeStyle(ipc_id);
   RIME_STRUCT(RimeCommit, commit);
   if (rime_api->get_commit(session_id, &commit)) {
     actions.insert("commit");
@@ -1031,6 +1041,9 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
     }
     rime_api->free_context(&ctx);
   }
+
+  // The context is translated now; decide the U/V color after that.
+  _UpdateModeStyle(ipc_id);
 
   // configuration information
   actions.insert("config");
