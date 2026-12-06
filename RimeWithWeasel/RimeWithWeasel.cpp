@@ -694,6 +694,46 @@ static bool _IsVModeInput(const std::string& input) {
   return i == input.size();
 }
 
+// Returns true when a candidate text equals the raw input, ignoring case.
+// English words such as unix and ufo should keep the normal color even though
+// their raw input starts with the U-mode prefix.
+static bool _HasExactLatinCandidate(RimeSessionId session_id,
+                                    const std::string& input) {
+  if (input.empty())
+    return false;
+  RIME_STRUCT(RimeContext, ctx);
+  if (!rime_api->get_context(session_id, &ctx))
+    return false;
+  bool found = false;
+  for (int i = 0; i < ctx.menu.num_candidates; ++i) {
+    const char* text = ctx.menu.candidates[i].text;
+    if (!text)
+      continue;
+    std::string candidate(text);
+    if (candidate.size() != input.size())
+      continue;
+    bool same = true;
+    for (size_t j = 0; j < input.size(); ++j) {
+      char a = candidate[j];
+      char b = input[j];
+      if (a >= 'A' && a <= 'Z')
+        a += 'a' - 'A';
+      if (b >= 'A' && b <= 'Z')
+        b += 'a' - 'A';
+      if (a != b) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      found = true;
+      break;
+    }
+  }
+  rime_api->free_context(&ctx);
+  return found;
+}
+
 // Switch the candidate window colors while composing in U/V mode.
 // The color schemes are defined in weasel.custom.yaml.
 void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
@@ -708,7 +748,7 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
     const char* raw = rime_api->get_input(session_id);
     if (raw && raw[0]) {
       std::string input(raw);
-      if (input[0] == 'u')
+      if (input[0] == 'u' && !_HasExactLatinCandidate(session_id, input))
         mode = "u";
       else if (_IsVModeInput(input))
         mode = "v";
