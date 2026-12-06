@@ -704,6 +704,8 @@ static bool _HasExactLatinCandidate(RimeSessionId session_id,
   RIME_STRUCT(RimeContext, ctx);
   if (!rime_api->get_context(session_id, &ctx))
     return false;
+  LOG(INFO) << "u-color input=" << input
+            << " candidates=" << ctx.menu.num_candidates;
   bool found = false;
   for (int i = 0; i < ctx.menu.num_candidates; ++i) {
     const char* text = ctx.menu.candidates[i].text;
@@ -731,6 +733,7 @@ static bool _HasExactLatinCandidate(RimeSessionId session_id,
     }
   }
   rime_api->free_context(&ctx);
+  LOG(INFO) << "u-color found=" << found;
   return found;
 }
 
@@ -752,6 +755,8 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
         mode = "u";
       else if (_IsVModeInput(input))
         mode = "v";
+      LOG(INFO) << "u-color raw=" << input << " mode=" << mode
+                << " old=" << session_status.mode;
     }
   }
   if (mode == session_status.mode)
@@ -774,6 +779,7 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id) {
   }
   session_status.__synced = false;
   m_ui->style() = session_status.style;
+  m_ui->Refresh();
 }
 
 void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
