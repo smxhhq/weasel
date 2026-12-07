@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <filesystem>
+#include <locale>
 #include <map>
 #include <regex>
 #include <rime_api.h>
@@ -696,38 +697,35 @@ static bool _IsVModeInput(const std::string& input) {
 
 enum class ExactLatinMatch { kUnknown, kNo, kYes };
 
-// Check whether a candidate text equals the raw input, ignoring case.
-static ExactLatinMatch _MatchExactLatin(const RimeContext& ctx,
+// Match against the leading candidates even after paging or changing selection.
+static ExactLatinMatch _MatchExactLatin(RimeSessionId session_id,
+                                        const RimeMenu& menu,
                                         const std::string& input) {
-  if (input.empty())
-    return ExactLatinMatch::kNo;
-  bool found = false;
-  for (int i = 0; i < ctx.menu.num_candidates; ++i) {
-    const char* text = ctx.menu.candidates[i].text;
-    if (!text)
-      continue;
-    std::string candidate(text);
-    if (candidate.size() != input.size())
-      continue;
-    bool same = true;
-    for (size_t j = 0; j < input.size(); ++j) {
-      char a = candidate[j];
-      char b = input[j];
-      if (a >= 'A' && a <= 'Z')
-        a += 'a' - 'A';
-      if (b >= 'A' && b <= 'Z')
-        b += 'a' - 'A';
-      if (a != b) {
-        same = false;
-        break;
-      }
+  const auto matches = [&input](const char* text) {
+    return text && boost::iequals(text, input, std::locale::classic());
+  };
+  if (menu.page_no == 0) {
+    for (int i = 0; i < menu.num_candidates; ++i) {
+      if (matches(menu.candidates[i].text))
+        return ExactLatinMatch::kYes;
     }
-    if (same) {
-      found = true;
+    return ExactLatinMatch::kNo;
+  }
+
+  RimeCandidateListIterator iterator = {};
+  if (!RIME_API_AVAILABLE(rime_api, candidate_list_end) ||
+      !rime_api->candidate_list_begin(session_id, &iterator))
+    return ExactLatinMatch::kUnknown;
+  ExactLatinMatch result = ExactLatinMatch::kNo;
+  for (int i = 0; i < menu.page_size && rime_api->candidate_list_next(&iterator);
+       ++i) {
+    if (matches(iterator.candidate.text)) {
+      result = ExactLatinMatch::kYes;
       break;
     }
   }
-  return found ? ExactLatinMatch::kYes : ExactLatinMatch::kNo;
+  rime_api->candidate_list_end(&iterator);
+  return result;
 }
 
 // English words such as unix and ufo should keep the normal color even though
@@ -737,11 +735,11 @@ static ExactLatinMatch _FindExactLatinCandidate(RimeSessionId session_id,
                                                 const std::string& input,
                                                 RimeContext* provided) {
   if (provided)
-    return _MatchExactLatin(*provided, input);
+    return _MatchExactLatin(session_id, provided->menu, input);
   RIME_STRUCT(RimeContext, ctx);
   if (!rime_api->get_context(session_id, &ctx))
     return ExactLatinMatch::kUnknown;
-  ExactLatinMatch result = _MatchExactLatin(ctx, input);
+  ExactLatinMatch result = _MatchExactLatin(session_id, ctx.menu, input);
   rime_api->free_context(&ctx);
   return result;
 }
@@ -763,7 +761,10 @@ void RimeWithWeaselHandler::_UpdateModeStyle(WeaselSessionId ipc_id,
     const char* raw = rime_api->get_input(session_id);
     if (raw && raw[0]) {
       input = raw;
-      if (input[0] == 'u') {
+      // The U hint and short lookup codes can also offer literal Latin text.
+      if (input[0] == 'u' && input.size() <= 2) {
+        mode = "u";
+      } else if (input[0] == 'u') {
         ExactLatinMatch match =
             _FindExactLatinCandidate(session_id, input, context);
         if (match == ExactLatinMatch::kUnknown)
